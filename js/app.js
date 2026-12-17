@@ -2,7 +2,7 @@
 import { DartsGame, threeDartAvg } from './game.js';
 import { getCheckout } from './checkout.js';
 import {
-  saveGame, loadGames, clearGames,
+  saveGame, loadGames,
   getPlayers,
   initStorage,
 } from './storage.js';
@@ -672,13 +672,6 @@ $('#overlay-game').addEventListener('click', (e) => {
 function tile(label, value, unit = '') {
   return `<div class="tile"><span class="tval">${value}${unit ? `<small> ${unit}</small>` : ''}</span><span class="tlabel">${label}</span></div>`;
 }
-
-$('#clear-history').addEventListener('click', () => {
-  if (confirm('Delete all saved games and stats?')) {
-    clearGames();
-    renderGames();
-  }
-});
 
 // ───────── Online play ─────────
 // Host: build a room from the current setup and share its code.

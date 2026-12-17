@@ -14,7 +14,7 @@
 
 import {
   isEnabled as cloudEnabled,
-  poolGet, poolPutGame, poolClearGames, onPool,
+  poolGet, poolPutGame, onPool,
 } from './cloud.js';
 
 const GAMES_KEY = 'darts.games.v1';
@@ -124,12 +124,6 @@ export function saveGame(record, opts = {}) {
   games.unshift(record); // newest first
   write(GAMES_KEY, games.slice(0, MAX_GAMES));
   if (cloudEnabled()) poolPutGame(SHARED_POOL, id, record).catch(() => {});
-}
-
-export function clearGames() {
-  write(GAMES_KEY, []);
-  // History is shared, so clear the cloud copy too.
-  if (cloudEnabled()) poolClearGames(SHARED_POOL).catch(() => {});
 }
 
 // ───────── Shared-stats sync (automatic, no UI) ─────────
