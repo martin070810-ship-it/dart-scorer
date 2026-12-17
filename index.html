@@ -71,6 +71,14 @@
 
     <!-- ───────── Players screen ───────── -->
     <section id="screen-players" class="screen">
+      <div class="card" id="pool-card">
+        <h2>Shared pool</h2>
+        <p class="hint-text">Sync players &amp; stats across devices. Share the code with a friend to pool your games.</p>
+        <div id="pool-status" class="pool-status"></div>
+        <div id="pool-actions" class="online-row"></div>
+        <p class="online-hint hidden" id="pool-hint"></p>
+      </div>
+
       <div class="card">
         <h2>Registered players</h2>
         <div class="add-inline">
@@ -200,6 +208,20 @@
              placeholder="ABCDEF" />
       <p class="online-hint hidden" id="join-error"></p>
       <button id="join-confirm" class="btn primary big">Join</button>
+    </div>
+  </div>
+
+  <!-- Join-pool overlay: enter a pool code -->
+  <div id="overlay-pool" class="overlay hidden">
+    <div class="overlay-card">
+      <button id="pool-close" class="overlay-close" title="Close">×</button>
+      <h3>Join a pool</h3>
+      <p class="detail-q-label">Enter a pool code to share players &amp; stats with a friend.</p>
+      <input type="text" id="pool-code-input" class="join-code-input" maxlength="6"
+             autocapitalize="characters" autocomplete="off" spellcheck="false"
+             placeholder="ABCDEF" />
+      <p class="online-hint hidden" id="pool-join-error"></p>
+      <button id="pool-join-confirm" class="btn primary big">Join</button>
     </div>
   </div>
 

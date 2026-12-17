@@ -123,3 +123,41 @@ export function orderedLog(logMap) {
     .sort()
     .map((k) => logMap[k]);
 }
+
+// ───────── Shared stats pool (players + game history across devices) ─────────
+// A pool lives at `pool/<CODE>` = { games: {<gameId>:record}, registry:
+// {<playerId>:{...}} }. Games are keyed by a stable id so writes are idempotent
+// and never clobber each other. See js/storage.js for the merge logic.
+
+/** One-shot read of a pool's full snapshot (or null if it doesn't exist yet). */
+export async function poolGet(code) {
+  const { db, fns } = await fb();
+  const snap = await fns.get(fns.ref(db, `pool/${code}`));
+  return snap.exists() ? snap.val() : null;
+}
+
+/** Write a game record at a known id (idempotent — same id overwrites). */
+export async function poolPutGame(code, id, game) {
+  const { db, fns } = await fb();
+  await fns.set(fns.ref(db, `pool/${code}/games/${id}`), game);
+}
+
+/** Write a registry entry (a player, or a {deleted:true} tombstone). */
+export async function poolPutPlayer(code, id, player) {
+  const { db, fns } = await fb();
+  await fns.set(fns.ref(db, `pool/${code}/registry/${id}`), player);
+}
+
+/** Remove the whole games node of a pool (used by "clear history"). */
+export async function poolClearGames(code) {
+  const { db, fns } = await fb();
+  await fns.remove(fns.ref(db, `pool/${code}/games`));
+}
+
+/** Subscribe to live pool updates. `cb(pool|null)` on every change. Returns unsubscribe. */
+export async function onPool(code, cb) {
+  const { db, fns } = await fb();
+  const r = fns.ref(db, `pool/${code}`);
+  const off = fns.onValue(r, (snap) => cb(snap.exists() ? snap.val() : null));
+  return () => fns.off(r, 'value', off);
+}

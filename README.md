@@ -50,9 +50,14 @@ No account or login for players; a room is reached only by its unguessable code.
    project.
 2. **Build → Realtime Database → Create database** (start in *locked* mode).
 3. Open the **Rules** tab and paste this, then **Publish** (capability model —
-   a room is reachable only with its code; the room list isn't enumerable):
+   a room/pool is reachable only with its code; the lists aren't enumerable):
    ```json
-   { "rules": { "rooms": { "$room": { ".read": true, ".write": true } } } }
+   {
+     "rules": {
+       "rooms": { "$room": { ".read": true, ".write": true } },
+       "pool":  { "$pool": { ".read": true, ".write": true } }
+     }
+   }
    ```
 4. **Project settings (⚙) → Your apps → Web app (`</>`)**; copy the config values
    into [`js/firebase-config.js`](js/firebase-config.js) (the `databaseURL` is the
@@ -72,6 +77,25 @@ reach it.
 
 > v1 is exactly two players, and anyone with a room code can read/write that
 > room — it's meant for you and friends, not a public listing.
+
+## Shared stats across devices
+
+By default your players and game history live in the browser's `localStorage` —
+per-device, not shared. To **pool players and stats** with a friend (or across
+your own devices), use a **shared pool** (also backed by the Firebase above):
+
+1. On the **Players** tab, under **Shared pool**, tap **Create pool** → a code
+   appears. Your existing players and games seed the pool.
+2. Your friend taps **Join pool**, enters that code, and from then on you both
+   see the same player list and a **combined** game history / stats.
+
+Both devices sync live: a new player or finished game on one shows up on the
+other. It also works offline — changes queue in `localStorage` and re-sync next
+time you're online. Leaving a pool keeps your local copy.
+
+> The pool is reached only by its code (not listable), same as online rooms.
+> Games are stored append-only so two devices never overwrite each other, and an
+> online match is recorded once across both pools.
 
 ## Run locally (Windows)
 

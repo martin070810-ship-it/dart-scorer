@@ -5,6 +5,7 @@ import {
   saveGame, loadGames, clearGames,
   getPlayers, addPlayer, renamePlayer, deletePlayer,
   initStorage,
+  getPool, createPool, joinPool, leavePool,
 } from './storage.js';
 import { aggregateByPlayer } from './stats.js';
 import {
@@ -270,6 +271,7 @@ $('#handicap-done').addEventListener('click', () => {
 
 // ───────── Players (registry) screen ─────────
 function renderRegistry() {
+  renderPoolCard();
   const players = getPlayers();
   const statsByKey = new Map(aggregateByPlayer().map((s) => [s.id, s]));
   const list = $('#registry-list');
@@ -322,6 +324,106 @@ $('#registry-list').addEventListener('click', (e) => {
     }
   }
 });
+
+// ───────── Shared pool (sync players + stats across devices) ─────────
+function renderPoolCard() {
+  const statusEl = $('#pool-status');
+  const actionsEl = $('#pool-actions');
+  const hintEl = $('#pool-hint');
+  if (!statusEl) return;
+  hintEl.classList.add('hidden');
+
+  if (!cloudEnabled()) {
+    statusEl.innerHTML = '<span class="pool-dot"></span> Not available on this device';
+    actionsEl.innerHTML = '';
+    showOnlineHint(hintEl, firebaseHintText());
+    return;
+  }
+  const pool = getPool();
+  if (pool) {
+    statusEl.innerHTML =
+      `<span class="pool-dot on"></span> Synced · code <strong>${escapeHtml(pool.code)}</strong>`;
+    actionsEl.innerHTML =
+      '<button id="pool-copy" class="btn ghost">Copy code</button>' +
+      '<button id="pool-leave" class="btn ghost danger">Leave pool</button>';
+  } else {
+    statusEl.innerHTML = '<span class="pool-dot"></span> Not synced — this device only';
+    actionsEl.innerHTML =
+      '<button id="pool-create" class="btn ghost">Create pool</button>' +
+      '<button id="pool-join" class="btn ghost">Join pool</button>';
+  }
+}
+
+// Delegated so it survives re-renders of the buttons.
+$('#pool-card').addEventListener('click', async (e) => {
+  const hint = $('#pool-hint');
+  if (e.target.closest('#pool-create')) {
+    setPoolBusy(true);
+    try {
+      const code = await createPool();
+      if (code) showOnlineHint(hint, `Pool created. Share code ${code} with your friend.`);
+    } catch { showOnlineHint(hint, 'Could not create the pool — check your connection.'); }
+    finally { setPoolBusy(false); renderPoolCard(); }
+  } else if (e.target.closest('#pool-join')) {
+    $('#pool-join-error').classList.add('hidden');
+    $('#pool-code-input').value = '';
+    $('#overlay-pool').classList.remove('hidden');
+    $('#pool-code-input').focus();
+  } else if (e.target.closest('#pool-copy')) {
+    const pool = getPool();
+    if (pool && navigator.clipboard) {
+      navigator.clipboard.writeText(pool.code)
+        .then(() => showOnlineHint(hint, 'Code copied to clipboard.'))
+        .catch(() => {});
+    }
+  } else if (e.target.closest('#pool-leave')) {
+    if (confirm('Leave the shared pool? Your local copy of players and games stays on this device.')) {
+      leavePool();
+      renderPoolCard();
+    }
+  }
+});
+
+$('#pool-join-confirm').addEventListener('click', doJoinPool);
+$('#pool-code-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoinPool(); });
+$('#overlay-pool').addEventListener('click', (e) => {
+  if (e.target === $('#overlay-pool') || e.target.closest('#pool-close')) {
+    $('#overlay-pool').classList.add('hidden');
+  }
+});
+
+async function doJoinPool() {
+  const code = $('#pool-code-input').value.trim().toUpperCase();
+  if (code.length < 4) return showOnlineHint($('#pool-join-error'), 'Enter the full code.');
+  $('#pool-join-confirm').disabled = true;
+  try {
+    const ok = await joinPool(code);
+    if (!ok) { showOnlineHint($('#pool-join-error'), 'Could not join — check Firebase setup.'); return; }
+    $('#overlay-pool').classList.add('hidden');
+    renderPoolCard();
+    refreshActiveScreen();
+  } catch {
+    showOnlineHint($('#pool-join-error'), 'Could not join — check the code and your connection.');
+  } finally {
+    $('#pool-join-confirm').disabled = false;
+  }
+}
+
+function setPoolBusy(b) {
+  const c = $('#pool-create'); if (c) c.disabled = b;
+  const j = $('#pool-join'); if (j) j.disabled = b;
+}
+
+// Re-render the active data screen when the pool merges new data in.
+function refreshActiveScreen() {
+  const active = document.querySelector('.screen.active');
+  if (!active) return;
+  if (active.id === 'screen-stats') renderStats();
+  else if (active.id === 'screen-players') renderRegistry();
+  else if (active.id === 'screen-games') renderGames();
+  else if (active.id === 'screen-setup') renderSetup();
+}
+window.addEventListener('darts:data', refreshActiveScreen);
 
 // ───────── Game screen ─────────
 function renderGame() {
@@ -811,7 +913,8 @@ function handleRoomUpdate(room) {
 
   if (game.finished && !online.saved) {
     online.saved = true;
-    saveGame(game.toRecord());                 // keep a local copy in history
+    // Deterministic id so both devices write the same record once (pool dedup).
+    saveGame(game.toRecord(), { id: 'online:' + online.code });
     if (online.seat === 0) setStatus(online.code, 'finished').catch(onlineError);
   }
   renderGame();

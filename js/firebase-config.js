@@ -7,13 +7,12 @@
 // To enable it (one-time, free):
 //   1. Go to https://console.firebase.google.com → create a project.
 //   2. Build → Realtime Database → Create database (start in *locked* mode).
-//   3. In the Rules tab, paste (capability model — a room is reachable only by
-//      someone who knows its unguessable code; the room list is NOT listable):
+//   3. In the Rules tab, paste (capability model — a room/pool is reachable only
+//      by someone who knows its unguessable code; the lists aren't enumerable):
 //        {
 //          "rules": {
-//            "rooms": {
-//              "$room": { ".read": true, ".write": true }
-//            }
+//            "rooms": { "$room": { ".read": true, ".write": true } },
+//            "pool":  { "$pool": { ".read": true, ".write": true } }
 //          }
 //        }
 //   4. Project settings (⚙) → "Your apps" → add a Web app (</>), then copy the
