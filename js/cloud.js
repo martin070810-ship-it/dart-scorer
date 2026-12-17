@@ -142,12 +142,6 @@ export async function poolPutGame(code, id, game) {
   await fns.set(fns.ref(db, `pool/${code}/games/${id}`), game);
 }
 
-/** Write a registry entry (a player, or a {deleted:true} tombstone). */
-export async function poolPutPlayer(code, id, player) {
-  const { db, fns } = await fb();
-  await fns.set(fns.ref(db, `pool/${code}/registry/${id}`), player);
-}
-
 /** Remove the whole games node of a pool (used by "clear history"). */
 export async function poolClearGames(code) {
   const { db, fns } = await fb();

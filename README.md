@@ -8,8 +8,8 @@ Windows without a Mac or the App Store.
 ## Features
 
 - **X01 games**: 501 / 301 / 701, configurable legs (first to N).
-- **Player registry**: add / rename / delete players on the **Players** tab;
-  pick them for each game. Stats follow a stable id, so renaming keeps history.
+- **Fixed two-player roster** (Martin & Balázs) — pick who's playing for each
+  game on the setup screen; the **Players** tab shows each one's running stats.
 - **Double-out** play with live **checkout suggestions** (e.g. `T20 T20 Bull`).
 - **Multiple players** with turn rotation and a legs scoreboard.
 - **Stats per player**: 3-dart average, first-9 average, doubles %, best leg,
@@ -80,22 +80,21 @@ reach it.
 
 ## Shared stats across devices
 
-By default your players and game history live in the browser's `localStorage` —
-per-device, not shared. To **pool players and stats** with a friend (or across
-your own devices), use a **shared pool** (also backed by the Firebase above):
+Game history and stats are **shared automatically** between devices — no codes,
+no setup. Both computers run the same deployed app, which syncs finished games
+to one built-in location in the Firebase database above, so each player's stats
+combine wherever they play.
 
-1. On the **Players** tab, under **Shared pool**, tap **Create pool** → a code
-   appears. Your existing players and games seed the pool.
-2. Your friend taps **Join pool**, enters that code, and from then on you both
-   see the same player list and a **combined** game history / stats.
+- Play a game on either computer → it appears in the other's **Stats** and
+  **Games** within a second.
+- An online two-player match is recorded **once** across both devices (not
+  duplicated).
+- It also works offline — games queue in `localStorage` and sync next time
+  you're online.
 
-Both devices sync live: a new player or finished game on one shows up on the
-other. It also works offline — changes queue in `localStorage` and re-sync next
-time you're online. Leaving a pool keeps your local copy.
-
-> The pool is reached only by its code (not listable), same as online rooms.
-> Games are stored append-only so two devices never overwrite each other, and an
-> online match is recorded once across both pools.
+> This reuses the same Firebase project as online play, so the one-time Firebase
+> setup above (including the `pool` rule) is all that's needed. Without Firebase
+> configured, stats simply stay local to each device.
 
 ## Run locally (Windows)
 

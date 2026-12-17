@@ -3,9 +3,8 @@ import { DartsGame, threeDartAvg } from './game.js';
 import { getCheckout } from './checkout.js';
 import {
   saveGame, loadGames, clearGames,
-  getPlayers, addPlayer, renamePlayer, deletePlayer,
+  getPlayers,
   initStorage,
-  getPool, createPool, joinPool, leavePool,
 } from './storage.js';
 import { aggregateByPlayer } from './stats.js';
 import {
@@ -65,7 +64,6 @@ function defaultStart() {
 function renderSetup() {
   const players = getPlayers();
   const chips = $('#registry-chips');
-  $('#no-players-hint').style.display = players.length ? 'none' : 'block';
 
   // Drop any selected players that no longer exist.
   selected = selected.filter((id) => players.some((p) => p.id === id));
@@ -196,17 +194,6 @@ $('#selected-players').addEventListener('click', (e) => {
   renderSetup();
 });
 
-$('#add-registered').addEventListener('click', () => {
-  const input = $('#new-player-name');
-  const p = addPlayer(input.value);
-  input.value = '';
-  if (p && !selected.includes(p.id)) selected.push(p.id);
-  renderSetup();
-});
-$('#new-player-name').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') $('#add-registered').click();
-});
-
 $('#start-game').addEventListener('click', startGame);
 
 function startGame() {
@@ -269,16 +256,11 @@ $('#handicap-done').addEventListener('click', () => {
   renderSetup();
 });
 
-// ───────── Players (registry) screen ─────────
+// ───────── Players screen (read-only roster + stats) ─────────
 function renderRegistry() {
-  renderPoolCard();
   const players = getPlayers();
   const statsByKey = new Map(aggregateByPlayer().map((s) => [s.id, s]));
   const list = $('#registry-list');
-  if (players.length === 0) {
-    list.innerHTML = '<p class="empty">No players yet. Add one above.</p>';
-    return;
-  }
   list.innerHTML = players
     .map((p) => {
       const s = statsByKey.get(p.id);
@@ -289,129 +271,9 @@ function renderRegistry() {
             <span class="reg-name">${escapeHtml(p.name)}</span>
             <span class="reg-meta">${meta}</span>
           </div>
-          <div class="reg-actions">
-            <button class="btn ghost reg-rename">Rename</button>
-            <button class="btn ghost danger reg-delete">Delete</button>
-          </div>
         </div>`;
     })
     .join('');
-}
-
-$('#reg-add').addEventListener('click', () => {
-  const input = $('#reg-player-name');
-  if (addPlayer(input.value)) input.value = '';
-  renderRegistry();
-});
-$('#reg-player-name').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') $('#reg-add').click();
-});
-
-$('#registry-list').addEventListener('click', (e) => {
-  const row = e.target.closest('.reg-row');
-  if (!row) return;
-  const id = row.dataset.id;
-  if (e.target.closest('.reg-rename')) {
-    const current = getPlayers().find((p) => p.id === id);
-    const name = prompt('Rename player:', current ? current.name : '');
-    if (name) renamePlayer(id, name);
-    renderRegistry();
-  } else if (e.target.closest('.reg-delete')) {
-    if (confirm('Delete this player? Their past games stay in history.')) {
-      deletePlayer(id);
-      selected = selected.filter((s) => s !== id);
-      renderRegistry();
-    }
-  }
-});
-
-// ───────── Shared pool (sync players + stats across devices) ─────────
-function renderPoolCard() {
-  const statusEl = $('#pool-status');
-  const actionsEl = $('#pool-actions');
-  const hintEl = $('#pool-hint');
-  if (!statusEl) return;
-  hintEl.classList.add('hidden');
-
-  if (!cloudEnabled()) {
-    statusEl.innerHTML = '<span class="pool-dot"></span> Not available on this device';
-    actionsEl.innerHTML = '';
-    showOnlineHint(hintEl, firebaseHintText());
-    return;
-  }
-  const pool = getPool();
-  if (pool) {
-    statusEl.innerHTML =
-      `<span class="pool-dot on"></span> Synced · code <strong>${escapeHtml(pool.code)}</strong>`;
-    actionsEl.innerHTML =
-      '<button id="pool-copy" class="btn ghost">Copy code</button>' +
-      '<button id="pool-leave" class="btn ghost danger">Leave pool</button>';
-  } else {
-    statusEl.innerHTML = '<span class="pool-dot"></span> Not synced — this device only';
-    actionsEl.innerHTML =
-      '<button id="pool-create" class="btn ghost">Create pool</button>' +
-      '<button id="pool-join" class="btn ghost">Join pool</button>';
-  }
-}
-
-// Delegated so it survives re-renders of the buttons.
-$('#pool-card').addEventListener('click', async (e) => {
-  const hint = $('#pool-hint');
-  if (e.target.closest('#pool-create')) {
-    setPoolBusy(true);
-    try {
-      const code = await createPool();
-      if (code) showOnlineHint(hint, `Pool created. Share code ${code} with your friend.`);
-    } catch { showOnlineHint(hint, 'Could not create the pool — check your connection.'); }
-    finally { setPoolBusy(false); renderPoolCard(); }
-  } else if (e.target.closest('#pool-join')) {
-    $('#pool-join-error').classList.add('hidden');
-    $('#pool-code-input').value = '';
-    $('#overlay-pool').classList.remove('hidden');
-    $('#pool-code-input').focus();
-  } else if (e.target.closest('#pool-copy')) {
-    const pool = getPool();
-    if (pool && navigator.clipboard) {
-      navigator.clipboard.writeText(pool.code)
-        .then(() => showOnlineHint(hint, 'Code copied to clipboard.'))
-        .catch(() => {});
-    }
-  } else if (e.target.closest('#pool-leave')) {
-    if (confirm('Leave the shared pool? Your local copy of players and games stays on this device.')) {
-      leavePool();
-      renderPoolCard();
-    }
-  }
-});
-
-$('#pool-join-confirm').addEventListener('click', doJoinPool);
-$('#pool-code-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoinPool(); });
-$('#overlay-pool').addEventListener('click', (e) => {
-  if (e.target === $('#overlay-pool') || e.target.closest('#pool-close')) {
-    $('#overlay-pool').classList.add('hidden');
-  }
-});
-
-async function doJoinPool() {
-  const code = $('#pool-code-input').value.trim().toUpperCase();
-  if (code.length < 4) return showOnlineHint($('#pool-join-error'), 'Enter the full code.');
-  $('#pool-join-confirm').disabled = true;
-  try {
-    const ok = await joinPool(code);
-    if (!ok) { showOnlineHint($('#pool-join-error'), 'Could not join — check Firebase setup.'); return; }
-    $('#overlay-pool').classList.add('hidden');
-    renderPoolCard();
-    refreshActiveScreen();
-  } catch {
-    showOnlineHint($('#pool-join-error'), 'Could not join — check the code and your connection.');
-  } finally {
-    $('#pool-join-confirm').disabled = false;
-  }
-}
-
-function setPoolBusy(b) {
-  const c = $('#pool-create'); if (c) c.disabled = b;
-  const j = $('#pool-join'); if (j) j.disabled = b;
 }
 
 // Re-render the active data screen when the pool merges new data in.
