@@ -22,11 +22,13 @@
 // `databaseURL` is the important one for Realtime Database — make sure it's set.
 
 export const firebaseConfig = {
-  apiKey: '',
-  authDomain: '',
-  databaseURL: '',
-  projectId: '',
-  appId: '',
+  apiKey: 'AIzaSyANK8oVWhjM60REgnas2yxbmt9aJkVB_BQ',
+  authDomain: 'dart-scorer-f8740.firebaseapp.com',
+  databaseURL: 'https://dart-scorer-f8740-default-rtdb.europe-west1.firebasedatabase.app',
+  projectId: 'dart-scorer-f8740',
+  storageBucket: 'dart-scorer-f8740.firebasestorage.app',
+  messagingSenderId: '786492020985',
+  appId: '1:786492020985:web:527b7db734af7902c1aa28',
 };
 
 // True once the config has at least the Realtime Database URL filled in.
