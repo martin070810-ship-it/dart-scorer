@@ -413,6 +413,43 @@ $('.numpad').addEventListener('click', (e) => {
   renderEntry();
 });
 
+// Physical-keyboard entry on the game screen (the on-screen numpad still works):
+// digits type the score, Enter submits, Backspace deletes, Esc clears. Stays out
+// of the way while a text field is focused (e.g. the join-code box).
+document.addEventListener('keydown', (e) => {
+  if (!game || game.finished) return;
+  if (!$('#screen-game').classList.contains('active')) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return; // let browser shortcuts through
+  const tag = (e.target.tagName || '').toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
+
+  // While the checkout/doubles overlay is open, Enter confirms and Esc cancels.
+  if (!$('#overlay-detail').classList.contains('hidden')) {
+    if (e.key === 'Enter') { e.preventDefault(); $('#detail-confirm').click(); }
+    else if (e.key === 'Escape') { e.preventDefault(); cancelDetail(); }
+    return;
+  }
+
+  if (e.key >= '0' && e.key <= '9') {
+    if (isInputLocked()) return;
+    e.preventDefault();
+    if (entryValue.length < 3) entryValue += e.key;
+    if (Number(entryValue) > 180) entryValue = '180';
+    renderEntry();
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    if (entryValue !== '') submitEntry(); // avoid an accidental 0-score on a stray Enter
+  } else if (e.key === 'Backspace') {
+    e.preventDefault();
+    entryValue = entryValue.slice(0, -1);
+    renderEntry();
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    entryValue = '';
+    renderEntry();
+  }
+});
+
 // Quick-score buttons flanking the numpad: one tap submits that visit total.
 $$('.quick-col').forEach((col) =>
   col.addEventListener('click', (e) => {
@@ -451,7 +488,7 @@ $('#btn-quit').addEventListener('click', () => {
 
 function submitEntry() {
   if (!game || game.finished) return;
-  if (online && !isMyTurn()) return; // not this device's turn
+  if (isInputLocked()) return; // online: not this device's turn / opponent absent
   const points = entryValue === '' ? 0 : Number(entryValue);
   const needFinish = game.wouldWin(points);
   const needDouble = game.needsDoubleQuestion(points);
@@ -800,9 +837,14 @@ function isMyTurn() {
   return !online || game.currentPlayer === online.seat;
 }
 
+// True when this device must not enter a visit right now (online: not our turn,
+// opponent hasn't joined, or match over). Always false for a local game.
+function isInputLocked() {
+  return !!(online && (!isMyTurn() || !online.opponentJoined || game.finished));
+}
+
 function updateTurnGating() {
-  const locked = !!(online && (!isMyTurn() || !online.opponentJoined || game.finished));
-  $('.entry').classList.toggle('locked', locked);
+  $('.entry').classList.toggle('locked', isInputLocked());
 }
 
 function renderOnlineBanner() {
