@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Seed test data — Dart Scorer</title>
+  <style>
+    body { font-family: sans-serif; background: #0f1115; color: #e8ebf2; padding: 32px; max-width: 480px; margin: 0 auto; }
+    h1  { color: #38b26c; }
+    pre { background: #181b22; border: 1px solid #2b303b; border-radius: 8px; padding: 16px; font-size: 0.8rem; overflow: auto; max-height: 260px; }
+    .btn { display: inline-block; margin-top: 20px; padding: 14px 28px; background: #2e8b57; color: #fff; border: none; border-radius: 10px; font-size: 1rem; font-weight: 600; cursor: pointer; text-decoration: none; }
+    .btn.danger { background: #cc1e2e; margin-left: 12px; }
+    .note { color: #9aa3b2; font-size: 0.85rem; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <h1>🎯 Seed test data</h1>
+  <p>Populates <code>localStorage</code> with 4 players and ~20 realistic games.<br>
+     Open this page at the <strong>same localhost URL</strong> as the app so they share storage.</p>
+  <pre id="log">Click "Seed data" to populate…</pre>
+  <button class="btn" onclick="seed()">Seed data</button>
+  <button class="btn danger" onclick="clear()">Clear all data</button>
+  <a class="btn" style="background:#20242e;border:1px solid #2b303b" href="../index.html">← Back to app</a>
+  <p class="note">Running seed again adds more games on top of existing ones.</p>
+
+<script>
+// ── Player registry ──────────────────────────────────────────────────────────
+const PLAYERS = [
+  { id: 'p1', name: 'Alice',   createdAt: ts(-30) },
+  { id: 'p2', name: 'Bob',     createdAt: ts(-30) },
+  { id: 'p3', name: 'Charlie', createdAt: ts(-30) },
+  { id: 'p4', name: 'Diana',   createdAt: ts(-25) },
+];
+
+function ts(daysAgo = 0, hoursAgo = 0) {
+  return Date.now() - daysAgo * 86_400_000 - hoursAgo * 3_600_000;
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+function rnd(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+/**
+ * Simulate a single 501/301/701 leg for a player with a given skill level.
+ * Returns { scored, darts, first9Scored, first9Darts, legDarts, highestVisit,
+ *           doubleAttempts, doubleHits, won }
+ * skill: 0=beginner (avg~35), 1=casual (avg~50), 2=decent (avg~65), 3=good (avg~80)
+ */
+function simulateLeg(startScore, skill) {
+  const avgVisit = [32, 50, 65, 80][skill] + rnd(-8, 8);
+  let remaining = startScore;
+  let darts = 0, scored = 0, first9Scored = 0, first9Darts = 0, visits = 0;
+  let highestVisit = 0, doubleAttempts = 0, doubleHits = 0;
+
+  while (remaining > 0 && darts < 200) {
+    // In the finishing zone (≤50): throw at double
+    if (remaining <= 50) {
+      const atDouble = rnd(1, 3);
+      doubleAttempts += atDouble;
+      // hit probability depends on skill
+      const hitChance = [0.15, 0.25, 0.38, 0.50][skill];
+      if (Math.random() < hitChance && remaining % 2 === 0 && remaining >= 2) {
+        // finished!
+        const finishDarts = clamp(atDouble, 1, 3);
+        darts += finishDarts;
+        scored += remaining;
+        if (remaining > highestVisit) highestVisit = remaining;
+        if (visits < 3) { first9Scored += remaining; first9Darts += finishDarts; }
+        doubleHits += 1;
+        remaining = 0;
+        break;
+      } else {
+        // bust or no hit — score some safe singles/trebles instead
+        const safeScore = rnd(0, Math.min(remaining - 2, 40));
+        const bust = (remaining - safeScore) < 2 && (remaining - safeScore) !== 0;
+        if (!bust) {
+          remaining -= safeScore;
+          scored += safeScore;
+          if (safeScore > highestVisit) highestVisit = safeScore;
+          if (visits < 3) { first9Scored += safeScore; first9Darts += 3; }
+        }
+        darts += 3;
+        visits++;
+      }
+    } else {
+      // Normal scoring visit
+      let pts = clamp(Math.round(avgVisit + rnd(-15, 15)), 0, Math.min(180, remaining - 2));
+      // Avoid leaving 1 (un-finishable)
+      if (remaining - pts === 1) pts = Math.max(0, pts - 1);
+      pts = clamp(pts, 0, 180);
+      const bust = remaining - pts < 0;
+      if (!bust) {
+        remaining -= pts;
+        scored += pts;
+        if (pts > highestVisit) highestVisit = pts;
+        if (visits < 3) { first9Scored += pts; first9Darts += 3; }
+      }
+      darts += 3;
+      visits++;
+    }
+  }
+
+  // Safeguard: if simulation got stuck, force a finish
+  if (remaining > 0) {
+    darts += 3; scored += remaining; remaining = 0;
+    doubleAttempts += 1; doubleHits += 1;
+  }
+
+  return { scored, darts, first9Scored, first9Darts, legDarts: darts,
+           highestVisit, doubleAttempts, doubleHits };
+}
+
+/**
+ * Build a full game record matching the shape of DartsGame.toRecord().
+ * players: [{ id, name, skill }]
+ */
+function makeGame({ players, startScore = 501, legsToWin = 3, daysAgo = 0 }) {
+  const pData = players.map(p => ({
+    id: p.id, name: p.name,
+    startScore,
+    legs: 0, legsWon: 0,
+    scored: 0, darts: 0,
+    first9Scored: 0, first9Darts: 0,
+    highestVisit: 0, bestLegDarts: null,
+    doubleAttempts: 0, doubleHits: 0,
+  }));
+
+  let legStarter = 0;
+  let matchWinner = null;
+
+  outer: while (true) {
+    // Play a leg
+    const legResults = pData.map((p, i) => simulateLeg(startScore, players[i].skill));
+    // Decide who won the leg: lowest darts (add ±3 noise to introduce upsets)
+    const legDartsNoisy = legResults.map(r => r.legDarts + rnd(-3, 3));
+    let legWinner = 0;
+    for (let i = 1; i < pData.length; i++) {
+      if (legDartsNoisy[i] < legDartsNoisy[legWinner]) legWinner = i;
+    }
+
+    // Accumulate stats for all players
+    pData.forEach((p, i) => {
+      const r = legResults[i];
+      p.scored += r.scored; p.darts += r.darts;
+      p.first9Scored += r.first9Scored; p.first9Darts += r.first9Darts;
+      if (r.highestVisit > p.highestVisit) p.highestVisit = r.highestVisit;
+      if (p.bestLegDarts === null || r.legDarts < p.bestLegDarts) p.bestLegDarts = r.legDarts;
+      p.doubleAttempts += r.doubleAttempts; p.doubleHits += r.doubleHits;
+    });
+
+    // Award leg; first to legsToWin wins the match
+    pData[legWinner].legs += 1;
+    pData[legWinner].legsWon += 1;
+    if (pData[legWinner].legs >= legsToWin) { matchWinner = legWinner; break outer; }
+    legStarter = (legStarter + 1) % pData.length;
+  }
+
+  const started = ts(daysAgo, rnd(0, 6));
+  return {
+    startedAt: started,
+    finishedAt: started + rnd(20, 60) * 60_000,
+    startScore, doubleOut: true, legsToWin,
+    winner: pData[matchWinner].name,
+    winnerId: pData[matchWinner].id,
+    players: pData,
+  };
+}
+
+// ── Game schedule ─────────────────────────────────────────────────────────────
+// skill: 0=beginner … 3=good
+const SKILL = { p1: 2, p2: 1, p3: 2, p4: 3 };
+
+const SCHEDULE = [
+  // recent sessions
+  { players: ['p1','p2','p3','p4'], startScore: 501, legsToWin: 3, daysAgo: 0 },
+  { players: ['p1','p4'],           startScore: 501, legsToWin: 3, daysAgo: 1 },
+  { players: ['p2','p3'],           startScore: 501, legsToWin: 3, daysAgo: 1 },
+  { players: ['p1','p2','p3'],      startScore: 501, legsToWin: 5, daysAgo: 2 },
+  { players: ['p3','p4'],           startScore: 501, legsToWin: 3, daysAgo: 3 },
+  { players: ['p1','p4'],           startScore: 301, legsToWin: 3, daysAgo: 4 },
+  { players: ['p2','p4'],           startScore: 501, legsToWin: 3, daysAgo: 5 },
+  // last week
+  { players: ['p1','p2'],           startScore: 501, legsToWin: 3, daysAgo: 7 },
+  { players: ['p1','p3'],           startScore: 701, legsToWin: 3, daysAgo: 8 },
+  { players: ['p2','p3','p4'],      startScore: 501, legsToWin: 3, daysAgo: 8 },
+  { players: ['p1','p4'],           startScore: 501, legsToWin: 5, daysAgo: 9 },
+  { players: ['p1','p2'],           startScore: 301, legsToWin: 3, daysAgo: 10 },
+  { players: ['p3','p4'],           startScore: 501, legsToWin: 3, daysAgo: 11 },
+  { players: ['p2','p4'],           startScore: 501, legsToWin: 3, daysAgo: 12 },
+  // two weeks ago
+  { players: ['p1','p2','p3'],      startScore: 501, legsToWin: 3, daysAgo: 14 },
+  { players: ['p1','p3'],           startScore: 501, legsToWin: 3, daysAgo: 15 },
+  { players: ['p2','p4'],           startScore: 501, legsToWin: 3, daysAgo: 16 },
+  { players: ['p1','p4'],           startScore: 501, legsToWin: 3, daysAgo: 18 },
+  { players: ['p1','p2'],           startScore: 701, legsToWin: 3, daysAgo: 20 },
+  { players: ['p3','p4'],           startScore: 501, legsToWin: 5, daysAgo: 21 },
+];
+
+// ── Seed / clear ─────────────────────────────────────────────────────────────
+async function seed() {
+  const log = document.getElementById('log');
+  const lines = [];
+
+  // Merge players into registry (don't overwrite existing names the user added)
+  const existing = JSON.parse(localStorage.getItem('darts.registry.v1') || '[]');
+  const existingIds = new Set(existing.map(p => p.id));
+  const merged = [...existing, ...PLAYERS.filter(p => !existingIds.has(p.id))];
+  localStorage.setItem('darts.registry.v1', JSON.stringify(merged));
+  lines.push(`✓ Registry: ${merged.length} players`);
+
+  // Generate games and prepend to existing history
+  const games = SCHEDULE.map(cfg => {
+    const players = cfg.players.map(id => {
+      const p = PLAYERS.find(x => x.id === id);
+      return { ...p, skill: SKILL[id] };
+    });
+    return makeGame({ ...cfg, players });
+  });
+
+  const existingGames = JSON.parse(localStorage.getItem('darts.games.v1') || '[]');
+  const all = [...games, ...existingGames].slice(0, 200);
+  localStorage.setItem('darts.games.v1', JSON.stringify(all));
+  lines.push(`✓ Games: ${games.length} added (${all.length} total)\n`);
+
+  // Summary per player
+  const totals = {};
+  PLAYERS.forEach(p => { totals[p.id] = { name: p.name, games: 0, wins: 0, darts: 0, scored: 0 }; });
+  games.forEach(g => {
+    g.players.forEach(p => {
+      if (!totals[p.id]) return;
+      totals[p.id].games++;
+      totals[p.id].darts  += p.darts;
+      totals[p.id].scored += p.scored;
+      if (g.winnerId === p.id) totals[p.id].wins++;
+    });
+  });
+  Object.values(totals).forEach(t => {
+    const avg = t.darts ? ((t.scored / t.darts) * 3).toFixed(1) : '—';
+    lines.push(`  ${t.name.padEnd(8)} ${t.games} games  ${t.wins} wins  avg ${avg}`);
+  });
+
+  // Persist to data/darts-data.json if the dev server (tools/server.mjs) is running
+  try {
+    const r = await fetch('/api/data', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ games: all, registry: merged }),
+    });
+    lines.push(r.ok ? '\n✓ Saved to data/darts-data.json' : '\n⚠ localStorage only (server error)');
+  } catch {
+    lines.push('\n⚠ localStorage only — run `node tools/server.mjs` to persist to a file');
+  }
+
+  log.textContent = lines.join('\n');
+}
+
+async function clear() {
+  localStorage.removeItem('darts.games.v1');
+  localStorage.removeItem('darts.registry.v1');
+  try {
+    await fetch('/api/data', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ games: [], registry: [] }),
+    });
+  } catch { /* no server — localStorage already cleared */ }
+  document.getElementById('log').textContent = '✓ All data cleared.';
+}
+</script>
+</body>
+</html>

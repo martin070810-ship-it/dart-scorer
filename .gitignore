@@ -1,0 +1,12 @@
+# Local test data (the app falls back to localStorage without the dev server)
+data/
+
+# Stray logs from other tooling sharing this folder (e.g. SAP RFC) — never publish
+*.log
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+
+# Node (none currently, but just in case)
+node_modules/

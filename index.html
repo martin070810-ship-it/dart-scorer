@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+  <title>Dart Scorer</title>
+  <meta name="theme-color" content="#0f1115" />
+  <meta name="description" content="A darts scoring app for X01 games with checkout suggestions and stats." />
+
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Dart Scorer" />
+  <link rel="apple-touch-icon" href="icons/icon-180.png" />
+  <link rel="icon" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1 class="brand">🎯 Dart Scorer</h1>
+    <nav class="tabs">
+      <button class="tab" data-screen="setup">Game</button>
+      <button class="tab" data-screen="players">Players</button>
+      <button class="tab" data-screen="stats">Stats</button>
+      <button class="tab" data-screen="games">Games</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ───────── Setup screen ───────── -->
+    <section id="screen-setup" class="screen">
+      <div class="card">
+        <h2>Game setup</h2>
+
+        <label class="field">
+          <span>Starting score</span>
+          <div class="segmented" id="start-score">
+            <button data-val="501" class="active">501</button>
+            <button data-val="301">301</button>
+            <button data-val="701">701</button>
+          </div>
+        </label>
+
+        <label class="field">
+          <span>Legs to win</span>
+          <input type="number" id="legs-to-win" min="1" max="21" value="3" inputmode="numeric" />
+        </label>
+
+        <h3>Pick players</h3>
+        <p class="hint-text" id="no-players-hint" style="display:none">
+          No players registered yet — add one below or on the Players tab.
+        </p>
+        <div id="registry-chips" class="chips"></div>
+
+        <div class="add-inline">
+          <input type="text" id="new-player-name" placeholder="Add a new player…" />
+          <button id="add-registered" class="btn ghost">+ Add</button>
+        </div>
+
+        <div id="selected-players" class="selected-players"></div>
+
+        <button id="start-game" class="btn primary big">Start game</button>
+
+        <div class="online-row">
+          <button id="play-online" class="btn ghost">🌐 Play online</button>
+          <button id="join-online" class="btn ghost">↳ Join game</button>
+        </div>
+        <p class="online-hint hidden" id="online-hint"></p>
+      </div>
+    </section>
+
+    <!-- ───────── Players screen ───────── -->
+    <section id="screen-players" class="screen">
+      <div class="card">
+        <h2>Registered players</h2>
+        <div class="add-inline">
+          <input type="text" id="reg-player-name" placeholder="New player name" />
+          <button id="reg-add" class="btn primary">Add</button>
+        </div>
+        <div id="registry-list" class="registry-list"></div>
+      </div>
+    </section>
+
+    <!-- ───────── Game screen ───────── -->
+    <section id="screen-game" class="screen">
+      <div id="online-banner" class="online-banner hidden"></div>
+      <div id="scoreboard" class="scoreboard"></div>
+      <div id="checkout-hint" class="checkout-hint hidden"></div>
+
+      <div class="entry">
+        <div id="entry-display" class="entry-display">0</div>
+        <div class="pad-row">
+          <div class="hist-col hidden" id="hist-left"></div>
+          <div class="quick-col">
+            <button class="quick" data-quick="60">60</button>
+            <button class="quick" data-quick="100">100</button>
+            <button class="quick" data-quick="85">85</button>
+            <button class="quick" data-quick="45">45</button>
+          </div>
+          <div class="numpad">
+            <button class="num" data-k="7">7</button>
+            <button class="num" data-k="8">8</button>
+            <button class="num" data-k="9">9</button>
+            <button class="num" data-k="4">4</button>
+            <button class="num" data-k="5">5</button>
+            <button class="num" data-k="6">6</button>
+            <button class="num" data-k="1">1</button>
+            <button class="num" data-k="2">2</button>
+            <button class="num" data-k="3">3</button>
+            <button class="num wide" data-k="clear">Clear</button>
+            <button class="num" data-k="0">0</button>
+            <button class="num enter" data-k="enter">Enter</button>
+          </div>
+          <div class="quick-col">
+            <button class="quick" data-quick="57">57</button>
+            <button class="quick" data-quick="95">95</button>
+            <button class="quick" data-quick="83">83</button>
+            <button class="quick" data-quick="41">41</button>
+          </div>
+          <div class="hist-col hidden" id="hist-right"></div>
+        </div>
+        <div class="entry-actions">
+          <button id="btn-bust" class="btn ghost">No score</button>
+          <button id="btn-undo" class="btn ghost">↩ Undo</button>
+          <button id="btn-quit" class="btn ghost danger">Quit</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────── Stats screen ───────── -->
+    <section id="screen-stats" class="screen">
+      <div class="card">
+        <h2>Player stats</h2>
+        <div id="player-stats" class="stat-cards"></div>
+      </div>
+    </section>
+
+    <!-- ───────── Games screen ───────── -->
+    <section id="screen-games" class="screen">
+      <div class="card">
+        <h2>Recent games</h2>
+        <p class="hint-text">Tap a game to see the full breakdown.</p>
+        <div id="game-history" class="history"></div>
+        <button id="clear-history" class="btn ghost danger">Clear history</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Visit-detail overlay: darts-to-finish and/or darts-at-a-double -->
+  <div id="overlay-detail" class="overlay hidden">
+    <div class="overlay-card">
+      <h3 id="detail-title">Visit detail</h3>
+      <div id="q-finish" class="detail-q hidden">
+        <p>Darts to check out?</p>
+        <div class="segmented big-seg" data-group="finish">
+          <button data-v="1">1</button>
+          <button data-v="2">2</button>
+          <button data-v="3" class="active">3</button>
+        </div>
+      </div>
+      <div id="q-double" class="detail-q hidden">
+        <p>Darts thrown at a double?</p>
+        <div class="segmented big-seg" data-group="double">
+          <button data-v="0">0</button>
+          <button data-v="1" class="active">1</button>
+          <button data-v="2">2</button>
+          <button data-v="3">3</button>
+        </div>
+      </div>
+      <button id="detail-confirm" class="btn primary big">Confirm</button>
+    </div>
+  </div>
+
+  <!-- Handicap overlay: per-player start score -->
+  <div id="overlay-handicap" class="overlay hidden">
+    <div class="overlay-card">
+      <h3 id="handicap-title">Handicap</h3>
+      <p class="detail-q-label">Start score</p>
+      <div class="segmented" id="handicap-presets">
+        <button data-val="501">501</button>
+        <button data-val="301">301</button>
+        <button data-val="701">701</button>
+      </div>
+      <label class="field handicap-custom">
+        <span>Custom</span>
+        <input type="number" id="handicap-custom" min="2" max="1001" inputmode="numeric" />
+      </label>
+      <button id="handicap-done" class="btn primary big">Done</button>
+    </div>
+  </div>
+
+  <!-- Join-game overlay: enter a room code -->
+  <div id="overlay-join" class="overlay hidden">
+    <div class="overlay-card">
+      <button id="join-close" class="overlay-close" title="Close">×</button>
+      <h3>Join a game</h3>
+      <p class="detail-q-label">Enter the 6-character code your host shared.</p>
+      <input type="text" id="join-code" class="join-code-input" maxlength="6"
+             autocapitalize="characters" autocomplete="off" spellcheck="false"
+             placeholder="ABCDEF" />
+      <p class="online-hint hidden" id="join-error"></p>
+      <button id="join-confirm" class="btn primary big">Join</button>
+    </div>
+  </div>
+
+  <!-- Game-over overlay -->
+  <div id="overlay-win" class="overlay hidden">    <div class="overlay-card">
+      <h3 id="win-title">🏆 Winner!</h3>
+      <p id="win-detail"></p>
+      <button id="win-newgame" class="btn primary big">New game</button>
+    </div>
+  </div>
+
+  <!-- Game-detail overlay -->
+  <div id="overlay-game" class="overlay hidden">
+    <div class="overlay-card game-detail">
+      <button id="game-close" class="overlay-close" title="Close">×</button>
+      <div id="game-detail-body"></div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
