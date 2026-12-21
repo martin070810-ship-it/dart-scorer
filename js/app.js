@@ -864,5 +864,10 @@ if ('serviceWorker' in navigator) {
 }
 
 // ───────── Init ─────────
+// ?reset clears local game history (one-time dev tool).
+if (new URLSearchParams(location.search).get('reset') === '1') {
+  localStorage.removeItem('darts.games.v1');
+  history.replaceState(null, '', location.pathname);
+}
 // Load any disk-persisted data first (dev server), then show the first screen.
 initStorage().finally(() => showScreen('setup'));
