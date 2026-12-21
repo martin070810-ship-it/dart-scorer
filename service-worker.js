@@ -1,5 +1,5 @@
 // Offline-first service worker: cache the app shell, serve cache-first.
-const CACHE = 'dart-scorer-v27';
+const CACHE = 'dart-scorer-v28';
 const ASSETS = [
   './',
   './index.html',

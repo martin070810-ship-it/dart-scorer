@@ -36,6 +36,16 @@ const PLAYERS = [
 let diskAvailable = false;
 let poolUnsub = null;
 
+// The dev-server mirror (tools/server.mjs) only exists on localhost. On a static
+// host (GitHub Pages) there's no /api/data, so don't probe it — it just 404s.
+function isLocalDev() {
+  try {
+    return /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/.test(location.hostname);
+  } catch {
+    return false;
+  }
+}
+
 function read(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
@@ -78,19 +88,21 @@ function syncToDisk() {
  * sync never blocks first paint — updates arrive via the 'darts:data' event.
  */
 export async function initStorage() {
-  try {
-    const res = await fetch(DATA_URL, { cache: 'no-store' });
-    if (res.ok) {
-      diskAvailable = true;
-      const disk = await res.json();
-      if (disk.games && disk.games.length) {
-        rawWrite(GAMES_KEY, Array.isArray(disk.games) ? disk.games : []);
-      } else {
-        syncToDisk(); // migrate existing localStorage into the fresh file
+  if (isLocalDev()) {
+    try {
+      const res = await fetch(DATA_URL, { cache: 'no-store' });
+      if (res.ok) {
+        diskAvailable = true;
+        const disk = await res.json();
+        if (disk.games && disk.games.length) {
+          rawWrite(GAMES_KEY, Array.isArray(disk.games) ? disk.games : []);
+        } else {
+          syncToDisk(); // migrate existing localStorage into the fresh file
+        }
       }
+    } catch {
+      /* dev server not running — localStorage only */
     }
-  } catch {
-    /* dev server not running — localStorage only */
   }
 
   if (cloudEnabled()) syncSharedStats();
