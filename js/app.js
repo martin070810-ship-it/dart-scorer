@@ -864,14 +864,14 @@ if ('serviceWorker' in navigator) {
 }
 
 // ───────── Init ─────────
-// ?reset=1 wipes BOTH local history and the shared cloud pool, then boots clean.
-// Clearing happens before initStorage so nothing gets merged/re-seeded back.
+// Firebase is the only store. ?reset=1 wipes the shared cloud pool (and the
+// in-memory mirror); with no local copy anywhere, the clear is permanent.
 async function boot() {
   if (new URLSearchParams(location.search).get('reset') === '1') {
     try { await resetAll(); } catch { /* ignore */ }
     history.replaceState(null, '', location.pathname);
   }
-  await initStorage();
-  showScreen('setup');
+  showScreen('setup');          // paint immediately
+  initStorage();                // populates history in the background → 'darts:data'
 }
 boot();

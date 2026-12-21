@@ -1,30 +1,26 @@
-// Persistence: a FIXED player roster + game history.
+// Persistence: a FIXED player roster + CLOUD-ONLY game history.
 //
-// Players are hardcoded (no add/rename/delete). Game history is stored in
-// localStorage (synchronous — stats.js and the UI read it directly). On top of
-// that, two optional mirrors:
+// Firebase Realtime Database (js/cloud.js) is the SINGLE source of truth for
+// game history. There is NO localStorage copy. A device keeps only an in-memory
+// mirror of the live DB subscription, so reads stay synchronous (stats.js and
+// the UI call loadGames() directly) while the data itself lives only in the
+// cloud. This is deliberate: because nothing is stored per-device, clearing the
+// pool clears history everywhere — there is no local copy to re-seed it from.
 //
-//  1. Dev server (tools/server.mjs): mirrors history to data/darts-data.json.
-//  2. A built-in shared Firebase location (js/cloud.js): both deployments use the
-//     SAME node, so game history merges automatically across devices — no codes,
-//     no UI. localStorage stays the source of truth; the cloud merges INTO it in
-//     the background and fires a 'darts:data' event so the UI re-renders.
+// Players are hardcoded. Online two-player rooms live separately (rooms/<code>).
 //
-// Without either mirror it's plain localStorage.
+// Trade-off: history needs the network. Offline, Stats/Games are empty until
+// the DB connects, and a game finished while offline can't be saved.
 
 import {
   isEnabled as cloudEnabled,
   poolGet, poolPutGame, poolClearGames, onPool,
 } from './cloud.js';
 
-const GAMES_KEY = 'darts.games.v1';
-const DATA_URL = '/api/data';
 const MAX_GAMES = 200;
 
-// Built-in shared-stats location. Both computers run the same deployed app, so
-// they share this node and their histories merge automatically. Capability
-// model: reachable only via this constant, which isn't enumerable (same
-// low-stakes model as the online rooms).
+// Built-in shared location. Both computers run the same deployed app and share
+// this node. Capability model: reachable only via this constant (not enumerable).
 const SHARED_POOL = 'mb-darts-7f3a9c';
 
 // The app's only players. Stable ids so both devices agree and stats key cleanly.
@@ -33,84 +29,36 @@ const PLAYERS = [
   { id: 'balazs', name: 'Balázs' },
 ];
 
-let diskAvailable = false;
+// Runtime-only mirror of the pool's games (newest first). Populated by the live
+// subscription; NEVER persisted to disk or localStorage.
+let gamesCache = [];
 let poolUnsub = null;
-
-// The dev-server mirror (tools/server.mjs) only exists on localhost. On a static
-// host (GitHub Pages) there's no /api/data, so don't probe it — it just 404s.
-function isLocalDev() {
-  try {
-    return /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/.test(location.hostname);
-  } catch {
-    return false;
-  }
-}
-
-function read(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function rawWrite(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* storage full or unavailable; ignore */
-  }
-}
-
-function write(key, value) {
-  rawWrite(key, value);
-  syncToDisk();
-}
-
-function snapshot() {
-  return { games: loadGames(), registry: getPlayers() };
-}
-
-// Fire-and-forget push of the whole dataset to the dev server.
-function syncToDisk() {
-  if (!diskAvailable) return;
-  fetch(DATA_URL, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(snapshot()),
-  }).catch(() => { /* server went away; keep running on localStorage */ });
-}
-
-/**
- * Hydrate from the dev-server file (if running), then start the background
- * shared-stats sync (if Firebase is configured). Call once at startup. The cloud
- * sync never blocks first paint — updates arrive via the 'darts:data' event.
- */
-export async function initStorage() {
-  if (isLocalDev()) {
-    try {
-      const res = await fetch(DATA_URL, { cache: 'no-store' });
-      if (res.ok) {
-        diskAvailable = true;
-        const disk = await res.json();
-        if (disk.games && disk.games.length) {
-          rawWrite(GAMES_KEY, Array.isArray(disk.games) ? disk.games : []);
-        } else {
-          syncToDisk(); // migrate existing localStorage into the fresh file
-        }
-      }
-    } catch {
-      /* dev server not running — localStorage only */
-    }
-  }
-
-  if (cloudEnabled()) syncSharedStats();
-}
 
 function uid() {
   if (globalThis.crypto && crypto.randomUUID) return crypto.randomUUID();
   return 'p' + Date.now().toString(36) + Math.random().toString(16).slice(2, 8);
+}
+
+function sortGames(list) {
+  return list
+    .slice()
+    .sort((a, b) => (b.finishedAt || 0) - (a.finishedAt || 0))
+    .slice(0, MAX_GAMES);
+}
+
+// Turn the pool's { id: record } map into a sorted array (id stamped on each).
+function mapToList(gamesMap) {
+  const out = [];
+  const m = gamesMap || {};
+  for (const id of Object.keys(m)) {
+    const g = m[id];
+    if (g) out.push({ ...g, gameId: id });
+  }
+  return sortGames(out);
+}
+
+function emitChange() {
+  try { window.dispatchEvent(new CustomEvent('darts:data')); } catch { /* no window */ }
 }
 
 // ───────── Players (fixed roster) ─────────
@@ -118,82 +66,65 @@ export function getPlayers() {
   return PLAYERS.map((p) => ({ ...p }));
 }
 
-// ───────── Game history ─────────
+// ───────── Game history (cloud-only; read from the in-memory mirror) ─────────
 export function loadGames() {
-  const games = read(GAMES_KEY, []);
-  return Array.isArray(games) ? games : [];
+  return gamesCache.map((g) => ({ ...g }));
 }
 
 /**
- * Hard reset: wipe local game history AND the shared cloud pool. Because both
- * are cleared before the app re-seeds, this breaks the re-seed loop (a device
- * holding old games would otherwise re-upload them on the next load). Call this
- * BEFORE initStorage() so the fresh boot has nothing to merge back in.
+ * Save a finished game to the cloud pool. A stable `gameId` is assigned (or
+ * taken from opts.id for online matches, so both devices write the same record
+ * once). The in-memory mirror is updated optimistically for an instant UI
+ * refresh; the live subscription then delivers the authoritative copy.
  */
-export async function resetAll() {
-  rawWrite(GAMES_KEY, []);
+export async function saveGame(record, opts = {}) {
+  const id = opts.id || record.gameId || uid();
+  record.gameId = id;
+  gamesCache = sortGames([record, ...gamesCache.filter((g) => g.gameId !== id)]);
+  emitChange();
   if (cloudEnabled()) {
-    try { await poolClearGames(SHARED_POOL); } catch { /* offline — pool clears on next online reset */ }
+    try { await poolPutGame(SHARED_POOL, id, record); } catch { /* offline — not saved */ }
   }
 }
 
 /**
- * Save a finished game. A stable `gameId` is assigned (or taken from opts.id,
- * used for online matches so both devices write the same record once). When
- * Firebase is configured the record is pushed to the shared location.
+ * Hard reset: wipe the cloud pool. With no local copy anywhere there is nothing
+ * to re-seed from, so the clear is permanent across every device.
  */
-export function saveGame(record, opts = {}) {
-  const id = opts.id || record.gameId || uid();
-  record.gameId = id;
-  const games = loadGames().filter((g) => g.gameId !== id); // replace any same-id
-  games.unshift(record); // newest first
-  write(GAMES_KEY, games.slice(0, MAX_GAMES));
-  if (cloudEnabled()) poolPutGame(SHARED_POOL, id, record).catch(() => {});
+export async function resetAll() {
+  gamesCache = [];
+  emitChange();
+  if (cloudEnabled()) {
+    try { await poolClearGames(SHARED_POOL); } catch { /* offline — retry a reset when online */ }
+  }
 }
 
-// ───────── Shared-stats sync (automatic, no UI) ─────────
-function syncSharedStats() {
-  (async () => {
-    try {
-      const snap = await poolGet(SHARED_POOL);
-      if (snap) mergeGames(snap.games);
-      await seedGames();      // push any local-only games up
-      await subscribe();      // live updates from the other device
-    } catch {
-      /* offline — localStorage only; will re-sync on next load */
-    }
-  })();
+/**
+ * Load the initial snapshot from the pool, then subscribe for live updates.
+ * Call once at startup. Does not block first paint — the UI renders empty and
+ * re-renders via the 'darts:data' event once the snapshot arrives. Without
+ * Firebase configured, history stays empty (session-only, nothing persisted).
+ */
+export async function initStorage() {
+  // Drop any stale history left by older localStorage-based builds.
+  try {
+    localStorage.removeItem('darts.games.v1');
+    localStorage.removeItem('darts.pool.v1');
+  } catch { /* no localStorage */ }
+
+  if (!cloudEnabled()) return;
+  try {
+    const snap = await poolGet(SHARED_POOL);
+    gamesCache = mapToList(snap && snap.games);
+    emitChange();
+  } catch { /* offline — the subscription will populate it when it connects */ }
+  await subscribe();
 }
 
 async function subscribe() {
   if (poolUnsub) { try { poolUnsub(); } catch { /* ignore */ } poolUnsub = null; }
-  poolUnsub = await onPool(SHARED_POOL, (pool) => { if (pool) mergeGames(pool.games); });
-}
-
-// Ensure every local game has a stable id, then push them all up (idempotent).
-async function seedGames() {
-  const games = loadGames();
-  let changed = false;
-  for (const g of games) { if (!g.gameId) { g.gameId = uid(); changed = true; } }
-  if (changed) rawWrite(GAMES_KEY, games);
-  await Promise.all(games.map((g) => poolPutGame(SHARED_POOL, g.gameId, g).catch(() => {})));
-}
-
-// Union the cloud's games into localStorage by id, then notify the UI. Uses
-// rawWrite so it never triggers an outbound sync (no feedback loop).
-function mergeGames(poolGames) {
-  const localGames = loadGames();
-  const byId = new Map();
-  for (const g of localGames) if (g.gameId) byId.set(g.gameId, g);
-  const pg = poolGames || {};
-  for (const id of Object.keys(pg)) {
-    const g = pg[id];
-    if (g && !byId.has(id)) byId.set(id, { ...g, gameId: id });
-  }
-  const legacy = localGames.filter((g) => !g.gameId);
-  const merged = [...legacy, ...byId.values()]
-    .sort((a, b) => (b.finishedAt || 0) - (a.finishedAt || 0))
-    .slice(0, MAX_GAMES);
-  rawWrite(GAMES_KEY, merged);
-  try { window.dispatchEvent(new CustomEvent('darts:data')); } catch { /* no window */ }
+  poolUnsub = await onPool(SHARED_POOL, (pool) => {
+    gamesCache = mapToList(pool && pool.games);
+    emitChange();
+  });
 }
