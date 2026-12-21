@@ -4,7 +4,7 @@ import { getCheckout } from './checkout.js';
 import {
   saveGame, loadGames,
   getPlayers,
-  initStorage,
+  initStorage, resetAll,
 } from './storage.js';
 import { aggregateByPlayer } from './stats.js';
 import {
@@ -864,10 +864,14 @@ if ('serviceWorker' in navigator) {
 }
 
 // ───────── Init ─────────
-// ?reset clears local game history (one-time dev tool).
-if (new URLSearchParams(location.search).get('reset') === '1') {
-  localStorage.removeItem('darts.games.v1');
-  history.replaceState(null, '', location.pathname);
+// ?reset=1 wipes BOTH local history and the shared cloud pool, then boots clean.
+// Clearing happens before initStorage so nothing gets merged/re-seeded back.
+async function boot() {
+  if (new URLSearchParams(location.search).get('reset') === '1') {
+    try { await resetAll(); } catch { /* ignore */ }
+    history.replaceState(null, '', location.pathname);
+  }
+  await initStorage();
+  showScreen('setup');
 }
-// Load any disk-persisted data first (dev server), then show the first screen.
-initStorage().finally(() => showScreen('setup'));
+boot();

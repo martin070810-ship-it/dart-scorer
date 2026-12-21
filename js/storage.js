@@ -14,7 +14,7 @@
 
 import {
   isEnabled as cloudEnabled,
-  poolGet, poolPutGame, onPool,
+  poolGet, poolPutGame, poolClearGames, onPool,
 } from './cloud.js';
 
 const GAMES_KEY = 'darts.games.v1';
@@ -122,6 +122,19 @@ export function getPlayers() {
 export function loadGames() {
   const games = read(GAMES_KEY, []);
   return Array.isArray(games) ? games : [];
+}
+
+/**
+ * Hard reset: wipe local game history AND the shared cloud pool. Because both
+ * are cleared before the app re-seeds, this breaks the re-seed loop (a device
+ * holding old games would otherwise re-upload them on the next load). Call this
+ * BEFORE initStorage() so the fresh boot has nothing to merge back in.
+ */
+export async function resetAll() {
+  rawWrite(GAMES_KEY, []);
+  if (cloudEnabled()) {
+    try { await poolClearGames(SHARED_POOL); } catch { /* offline — pool clears on next online reset */ }
+  }
 }
 
 /**
