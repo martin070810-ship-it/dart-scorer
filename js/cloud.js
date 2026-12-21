@@ -113,6 +113,29 @@ export async function setStatus(code, status) {
 }
 
 /**
+ * Mark this device present at `rooms/<code>/presence/<seat>` and auto-clear it
+ * when the connection drops (tab closed, network lost) via Firebase's
+ * onDisconnect. Peers notice the change through their onRoom subscription.
+ * Returns an unsubscribe that stops watching and clears our presence now.
+ */
+export async function markPresence(code, seat) {
+  const { db, fns } = await fb();
+  const presRef = fns.ref(db, `rooms/${code}/presence/${seat}`);
+  const connRef = fns.ref(db, '.info/connected');
+  const off = fns.onValue(connRef, (snap) => {
+    if (snap.val() !== true) return;
+    // Register the auto-remove BEFORE claiming presence, so a drop in between is covered.
+    fns.onDisconnect(presRef).remove().catch(() => {});
+    fns.set(presRef, fns.serverTimestamp()).catch(() => {});
+  });
+  return () => {
+    try { fns.off(connRef, 'value', off); } catch { /* ignore */ }
+    try { fns.onDisconnect(presRef).cancel(); } catch { /* ignore */ }
+    fns.remove(presRef).catch(() => {});
+  };
+}
+
+/**
  * Ordered list of visits from a room's `log` map. Firebase push keys sort
  * lexicographically by creation time, so sorting the keys gives chronological
  * order — independent of the object's enumeration order.

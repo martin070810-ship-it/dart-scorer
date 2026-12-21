@@ -484,6 +484,15 @@ input[type="text"], input[type="number"] {
 }
 .ob-wait, .ob-turn { color: var(--muted); font-weight: 600; }
 .ob-turn.you { color: var(--accent-2); }
+.ob-offline {
+  color: #ff6b6b;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  animation: ob-blink 1.4s ease-in-out infinite;
+}
+@keyframes ob-blink { 50% { opacity: 0.45; } }
 .ob-you { color: var(--muted); font-size: 0.78rem; }
 .ob-code { color: var(--muted); font-size: 0.8rem; }
 .ob-code strong {

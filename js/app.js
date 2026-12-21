@@ -9,7 +9,7 @@ import {
 import { aggregateByPlayer } from './stats.js';
 import {
   isEnabled as cloudEnabled, createRoom, joinRoom, onRoom,
-  appendVisit, popLastVisit, setStatus, orderedLog,
+  appendVisit, popLastVisit, setStatus, orderedLog, markPresence,
 } from './cloud.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -704,6 +704,7 @@ async function playOnline() {
     game = new DartsGame(config);
     entryValue = '';
     await subscribeRoom(code);
+    await attachPresence(code, 0);
     showScreen('game');
   } catch (e) {
     onlineError(e);
@@ -725,6 +726,7 @@ async function doJoin() {
     game = new DartsGame(config);
     entryValue = '';
     await subscribeRoom(code);
+    await attachPresence(code, 1);
     $('#overlay-join').classList.add('hidden');
     showScreen('game');
   } catch (e) {
@@ -758,12 +760,28 @@ async function subscribeRoom(code) {
   else unsub(); // we left before the subscription resolved
 }
 
+// Publish our live connection state (auto-clears on disconnect). Stored so
+// leaving the room removes our presence immediately.
+async function attachPresence(code, seat) {
+  const unsub = await markPresence(code, seat);
+  if (online && online.code === code) online.presenceUnsub = unsub;
+  else unsub(); // we left before presence resolved
+}
+
 // The room changed: rebuild the game from config + the ordered visit log and
 // re-render. This is the single source of truth while online.
 function handleRoomUpdate(room) {
   if (!online || !room) return;
   online.status = room.status;
   online.opponentJoined = !!(room.seats && room.seats['1']);
+
+  // Opponent connection state (via presence/<seat>). Track whether we've ever
+  // seen them online, so a brief join-time gap isn't misread as a disconnect.
+  const oppSeat = online.seat === 0 ? 1 : 0;
+  const oppPresent = !!(room.presence && room.presence[oppSeat]);
+  if (oppPresent) online.opponentSeen = true;
+  online.opponentPresent = oppPresent;
+
   game = rebuildFromRoom(room);
 
   if (game.finished && !online.saved) {
@@ -812,6 +830,17 @@ function renderOnlineBanner() {
   const me = game.players[online.seat];
   const youTag = me ? `<span class="ob-you">You: ${escapeHtml(me.name)}</span>` : '';
 
+  // Opponent dropped mid-match (closed the tab or lost connection).
+  const oppGone = online.opponentJoined && online.opponentSeen && !online.opponentPresent;
+  if (oppGone && !game.finished) {
+    const oppSeat = online.seat === 0 ? 1 : 0;
+    const opp = game.players[oppSeat];
+    const oppName = opp ? escapeHtml(opp.name) : 'Opponent';
+    banner.innerHTML =
+      `<span class="ob-offline">⚠ ${oppName} left — waiting to reconnect…</span>` + youTag;
+    return;
+  }
+
   if (!online.opponentJoined) {
     banner.innerHTML =
       `<span class="ob-wait">Waiting for opponent…</span>` +
@@ -830,6 +859,7 @@ function renderOnlineBanner() {
 
 function leaveOnline() {
   if (online && online.unsub) { try { online.unsub(); } catch { /* ignore */ } }
+  if (online && online.presenceUnsub) { try { online.presenceUnsub(); } catch { /* ignore */ } }
   online = null;
 }
 
